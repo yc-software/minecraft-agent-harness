@@ -109,8 +109,11 @@ export function resolveConfig(
     let deadlineAt = raw.deadlineAt ?? null;
     if (raw.durationMinutes !== undefined && raw.durationMinutes !== null) {
         const minutes = Number(raw.durationMinutes);
-        if (!(minutes > 0)) errors.push('durationMinutes must be a positive number');
-        else deadlineAt = new Date(now + minutes * 60000).toISOString();
+        const deadlineMs = now + minutes * 60000;
+        const deadlineDate = new Date(deadlineMs);
+        if (!(Number.isFinite(minutes) && minutes > 0 && Number.isFinite(deadlineDate.getTime())))
+            errors.push('durationMinutes must be a positive number');
+        else deadlineAt = deadlineDate.toISOString();
     }
     if (errors.length) throw Object.assign(new Error(errors.join('\n')), { code: 'INVALID_CONFIG' });
     const stateDir = path.resolve(cwd, raw.stateDir);

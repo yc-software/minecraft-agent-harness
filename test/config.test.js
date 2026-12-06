@@ -33,3 +33,12 @@ test('unknown sandbox kinds are rejected', () => {
         /sandbox must be one of none, local, docker, e2b/,
     );
 });
+
+test('non-finite or out-of-range durationMinutes fails validation instead of throwing RangeError', () => {
+    for (const durationMinutes of ['Infinity', Infinity, 1e15]) {
+        assert.throws(
+            () => resolveConfig([{ objective: 'x', durationMinutes }], { env: {}, probeDocker: () => false }),
+            err => err?.code === 'INVALID_CONFIG' && /durationMinutes must be a positive number/.test(err.message),
+        );
+    }
+});
