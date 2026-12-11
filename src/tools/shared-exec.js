@@ -1,17 +1,29 @@
 import net from 'node:net';
 export function sharedExecCall(socketPath, req, { signal, waitMs } = {}) {
     return new Promise((resolve, reject) => {
+        if (signal?.aborted) {
+            reject(Object.assign(new Error('Tool cancelled'), { name: 'AbortError' }));
+            return;
+        }
         const s = net.connect(socketPath);
-        let buf = '';
+        let buf = '',
+            settled = false;
         s.setEncoding('utf8');
+        const finish = (err, value) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(t);
+            signal?.removeEventListener('abort', onAbort);
+            if (err) reject(err);
+            else resolve(value);
+        };
         const t = setTimeout(() => {
             s.destroy();
-            reject(new Error('shared machine did not answer'));
+            finish(new Error('shared machine did not answer'));
         }, waitMs);
         const onAbort = () => {
-            clearTimeout(t);
             s.destroy();
-            reject(Object.assign(new Error('Tool cancelled'), { name: 'AbortError' }));
+            finish(Object.assign(new Error('Tool cancelled'), { name: 'AbortError' }));
         };
         signal?.addEventListener('abort', onAbort, { once: true });
         s.on('connect', () => s.write(JSON.stringify(req) + '\n'));
@@ -19,17 +31,14 @@ export function sharedExecCall(socketPath, req, { signal, waitMs } = {}) {
             buf += d;
         });
         s.on('end', () => {
-            clearTimeout(t);
-            signal?.removeEventListener('abort', onAbort);
             try {
-                resolve(JSON.parse(buf));
+                finish(null, JSON.parse(buf));
             } catch {
-                reject(new Error('shared machine gave no result'));
+                finish(new Error('shared machine gave no result'));
             }
         });
         s.on('error', e => {
-            clearTimeout(t);
-            reject(new Error(`shared machine unavailable (${e.code ?? 'error'})`));
+            finish(new Error(`shared machine unavailable (${e.code ?? 'error'})`));
         });
     });
 }
@@ -87,7 +96,8 @@ export function createSharedExecTool({ socketPath, agentName, record = () => {},
                     ok,
                     exitCode: res?.exitCode ?? null,
                     timedOut: res?.timedOut === true,
-                    outBytes: (res?.stdout?.length ?? 0) + (res?.stderr?.length ?? 0),
+                    outBytes:
+                        Buffer.byteLength(res?.stdout ?? '', 'utf8') + Buffer.byteLength(res?.stderr ?? '', 'utf8'),
                     ms: Date.now() - started,
                 });
             }

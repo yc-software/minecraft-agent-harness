@@ -20,8 +20,9 @@ export function serveSharedMachine({ socketPath, run, concurrency = 4 }) {
     const pump = () => {
         while (active < concurrency && queue.length) {
             const job = queue.shift();
+            if (job.controller.signal.aborted) continue;
             active++;
-            run(job.req)
+            run(job.req, { signal: job.controller.signal })
                 .then(job.done, err => job.done({ error: String(err?.message ?? err).slice(0, 200) }))
                 .finally(() => {
                     active--;
@@ -33,20 +34,33 @@ export function serveSharedMachine({ socketPath, run, concurrency = 4 }) {
         fs.unlinkSync(socketPath);
     } catch {}
     const server = net.createServer(conn => {
-        let buf = '';
+        let buf = '',
+            handled = false,
+            finished = false;
+        const controller = new AbortController();
         conn.setEncoding('utf8');
+        conn.on('close', () => {
+            if (!finished) controller.abort();
+            const idx = queue.findIndex(j => j.controller === controller);
+            if (idx >= 0) queue.splice(idx, 1);
+        });
         conn.on('data', d => {
+            if (handled) return;
             buf += d;
-            if (buf.length > 64000) {
+            if (Buffer.byteLength(buf, 'utf8') > 64000) {
+                handled = true;
+                finished = true;
                 conn.end(JSON.stringify({ error: 'request too large' }) + '\n');
                 return;
             }
             const i = buf.indexOf('\n');
             if (i < 0) return;
+            handled = true;
             let req;
             try {
                 req = JSON.parse(buf.slice(0, i));
             } catch {
+                finished = true;
                 conn.end(JSON.stringify({ error: 'bad json' }) + '\n');
                 return;
             }
@@ -58,12 +72,16 @@ export function serveSharedMachine({ socketPath, run, concurrency = 4 }) {
                 !req.command.trim() ||
                 req.command.length > MAX_CMD
             ) {
+                finished = true;
                 conn.end(JSON.stringify({ error: 'invalid request' }) + '\n');
                 return;
             }
             queue.push({
                 req: { agent: req.agent, command: req.command, timeout },
+                controller,
                 done: r => {
+                    finished = true;
+                    if (controller.signal.aborted) return;
                     try {
                         conn.end(JSON.stringify(r) + '\n');
                     } catch {}
