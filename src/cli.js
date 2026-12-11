@@ -100,7 +100,8 @@ Model
       --models-file <path>   pi models.json with custom providers
 
 Sandbox
-      --sandbox <kind>       none | local | docker | e2b      (AGENT_SANDBOX; default e2b with E2B_API_KEY,
+      --sandbox <kind>       none | local | docker | e2b | floo
+                             (AGENT_SANDBOX; default e2b with E2B_API_KEY, else floo with FLOO_KEY,
                              else docker when Docker is running, else local)
       --docker-image <ref>   image for --sandbox docker       (AGENT_DOCKER_IMAGE, default node:22-bookworm)
       --state-dir <dir>      sessions, notes and logs         (AGENT_STATE_DIR, default ${DEFAULTS.stateDir})

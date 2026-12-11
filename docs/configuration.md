@@ -95,13 +95,14 @@ pi's [custom provider docs](https://github.com/earendil-works/pi/blob/main/packa
 
 ## Sandbox
 
-| Flag             | Env                   | Config key     | Default                                                          |
-| ---------------- | --------------------- | -------------- | ---------------------------------------------------------------- |
-| `--sandbox`      | `AGENT_SANDBOX`       | `sandbox`      | `e2b` with `E2B_API_KEY`, else `docker` if running, else `local` |
-| `--docker-image` | `AGENT_DOCKER_IMAGE`  | `dockerImage`  | `node:22-bookworm`                                               |
-|                  | `AGENT_DOCKER_MEMORY` | `dockerMemory` | `2g`                                                             |
-|                  | `AGENT_DOCKER_CPUS`   | `dockerCpus`   | `2`                                                              |
-|                  | `E2B_TEMPLATE`        | `e2bTemplate`  | E2B base image                                                   |
+| Flag             | Env                   | Config key     | Default                                                                                       |
+| ---------------- | --------------------- | -------------- | --------------------------------------------------------------------------------------------- |
+| `--sandbox`      | `AGENT_SANDBOX`       | `sandbox`      | `e2b` with `E2B_API_KEY`, else `floo` with `FLOO_KEY`, else `docker` if running, else `local` |
+| `--docker-image` | `AGENT_DOCKER_IMAGE`  | `dockerImage`  | `node:22-bookworm`                                                                            |
+|                  | `AGENT_DOCKER_MEMORY` | `dockerMemory` | `2g`                                                                                          |
+|                  | `AGENT_DOCKER_CPUS`   | `dockerCpus`   | `2`                                                                                           |
+|                  | `E2B_TEMPLATE`        | `e2bTemplate`  | E2B base image                                                                                |
+|                  | `FLOO_IMAGE`          | `flooImage`    | `node:22-bookworm`                                                                            |
 
 The startup line prints which sandbox was picked, for example `(sandbox: docker)`.
 
@@ -119,6 +120,14 @@ The startup line prints which sandbox was picked, for example `(sandbox: docker)
   survive restarts. The VM is also created to pause (not die) when its timeout passes. If the saved VM is gone the agent
   logs it and starts a new one. Delete `e2b-sandbox.json` to start fresh, and remove old paused VMs from the E2B
   dashboard or CLI.
+- `floo` gives each agent its own [Floo](https://getfloo.com) sandbox (needs `FLOO_KEY`, or `FLOO_API_KEY` as the
+  `floo-sandbox` SDK names it): a persistent workspace whose micro-VM attaches while a command runs, on the
+  `FLOO_IMAGE` registry image. It pauses after a few idle minutes and resumes on the next command with files and
+  processes intact; the tool relay is served on the sandbox's public HTTPS tunnel for its relay port. When the agent
+  stops, the sandbox is paused rather than deleted, and its id is saved in `.agent-state/<name>/floo-sandbox.json`;
+  the next run resumes the same sandbox, so files and installed packages survive restarts (a persistent Floo sandbox
+  lives a day at most). If the saved sandbox is gone or has finished the agent logs it and starts a new one. Delete
+  `floo-sandbox.json` to start fresh.
 - `local` runs commands with `bash` in `.agent-state/<name>/workspace/shell-home` on the machine running the agent.
   It is not isolated; it is the fallback when neither E2B nor Docker is available. Inside the Compose setup the agent
   itself runs in a container, so `local` is contained there.
@@ -156,6 +165,7 @@ Everything lives under `--state-dir` (default `.agent-state/`):
     mailbox.sqlite        whispers and public chat this agent saw (single-agent mode)
     plan.md               the agent's noticeboard (single-agent mode)
     e2b-sandbox.json      id of the agent's E2B VM, resumed on the next run
+    floo-sandbox.json     id of the agent's Floo sandbox, resumed on the next run
   shared/
     mailbox.sqlite        DMs between team members (team mode)
 ```
