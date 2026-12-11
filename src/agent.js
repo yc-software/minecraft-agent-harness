@@ -29,6 +29,7 @@ import { loadToolsModule } from './tools/extra-tools.js';
 import { createSharedExecTool } from './tools/shared-exec.js';
 import { createE2bBackend, createLocalBackend } from './sandbox/shell-sandbox.js';
 import { createDockerBackend } from './sandbox/docker.js';
+import { createFlooBackend } from './sandbox/floo.js';
 import { createMinecraftSession } from './model/session.js';
 import { paceBot } from './body/tickpace.js';
 import { installDamageWake } from './body/damage.js';
@@ -556,19 +557,29 @@ export async function startAgent(settings, options = {}) {
                           statePath: path.join(root, 'e2b-sandbox.json'),
                           sandboxTimeoutMs: 3 * 3600000,
                       })
-                    : sandbox.kind === 'docker'
-                      ? createDockerBackend({
+                    : sandbox.kind === 'floo'
+                      ? createFlooBackend({
+                            apiKey: sandbox.apiKey,
+                            image: sandbox.flooImage || undefined,
                             agentName: name,
-                            workdir: path.join(root, 'workspace', 'shell-home'),
+                            cohort: options.cohort,
                             sharedDir: c.sharedRoot,
-                            image: sandbox.image || undefined,
-                            memory: sandbox.memory || undefined,
-                            cpus: sandbox.cpus || undefined,
+                            privateDir: path.join(root, 'workspace', 'shell-bin'),
+                            statePath: path.join(root, 'floo-sandbox.json'),
                         })
-                      : createLocalBackend({
-                            workdir: path.join(root, 'workspace', 'shell-home'),
-                            sharedDir: c.sharedRoot,
-                        });
+                      : sandbox.kind === 'docker'
+                        ? createDockerBackend({
+                              agentName: name,
+                              workdir: path.join(root, 'workspace', 'shell-home'),
+                              sharedDir: c.sharedRoot,
+                              image: sandbox.image || undefined,
+                              memory: sandbox.memory || undefined,
+                              cpus: sandbox.cpus || undefined,
+                          })
+                        : createLocalBackend({
+                              workdir: path.join(root, 'workspace', 'shell-home'),
+                              sharedDir: c.sharedRoot,
+                          });
             shellTools = createShellTools({
                 backend,
                 invoke: (n, a) => runner.invokeTool(n, a),

@@ -47,10 +47,11 @@ const ENV = {
 };
 
 const THINKING = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'];
-const SANDBOXES = ['none', 'local', 'docker', 'e2b'];
+const SANDBOXES = ['none', 'local', 'docker', 'e2b', 'floo'];
 
 export function defaultSandbox(env, probeDocker = dockerAvailable) {
     if (env.E2B_API_KEY) return 'e2b';
+    if (env.FLOO_KEY || env.FLOO_API_KEY) return 'floo';
     return probeDocker() ? 'docker' : 'local';
 }
 
@@ -100,6 +101,7 @@ export function resolveConfig(
     const sandbox = raw.sandbox ?? defaultSandbox(env, probeDocker);
     if (!SANDBOXES.includes(sandbox)) errors.push(`sandbox must be one of ${SANDBOXES.join(', ')}`);
     if (sandbox === 'e2b' && !env.E2B_API_KEY) errors.push('sandbox e2b needs E2B_API_KEY');
+    if (sandbox === 'floo' && !env.FLOO_KEY && !env.FLOO_API_KEY) errors.push('sandbox floo needs FLOO_KEY');
     let model;
     try {
         model = parseModelRef(raw.model);
@@ -147,8 +149,14 @@ export function resolveConfig(
         reconnect: raw.reconnect === undefined ? true : bool(raw.reconnect),
         sandbox: {
             kind: sandbox,
-            apiKey: sandbox === 'e2b' ? env.E2B_API_KEY : undefined,
+            apiKey:
+                sandbox === 'e2b'
+                    ? env.E2B_API_KEY
+                    : sandbox === 'floo'
+                      ? (env.FLOO_KEY ?? env.FLOO_API_KEY)
+                      : undefined,
             template: raw.e2bTemplate ?? env.E2B_TEMPLATE,
+            flooImage: raw.flooImage ?? env.FLOO_IMAGE,
             image: raw.dockerImage,
             memory: raw.dockerMemory,
             cpus: raw.dockerCpus,

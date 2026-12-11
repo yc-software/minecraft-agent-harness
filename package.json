@@ -44,6 +44,7 @@
     "@earendil-works/pi-ai": "0.82.0",
     "@earendil-works/pi-coding-agent": "0.82.0",
     "e2b": "^2.59.0",
+    "floo-sandbox": "^0.4.0",
     "minecraft-data": "3.116.0",
     "mineflayer": "4.33.0",
     "mineflayer-collectblock": "1.6.0",
