@@ -5,7 +5,41 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 export const ASSETS = path.join(path.dirname(fileURLToPath(import.meta.url)), 'assets');
-export const cap = (text, max) => (Buffer.byteLength(text) > max ? `${text.slice(0, max)}\n…[truncated]` : text);
+
+function truncateUtf8(buffer, maxBytes) {
+    if (maxBytes <= 0) return '';
+    const slice = buffer.subarray(0, maxBytes);
+    for (let trim = 0; trim <= Math.min(3, slice.length); trim++) {
+        try {
+            return new TextDecoder('utf-8', { fatal: true }).decode(slice.subarray(0, slice.length - trim));
+        } catch {}
+    }
+    return slice.toString('utf8');
+}
+
+export function cap(text, max) {
+    const buffer = Buffer.from(text, 'utf8');
+    if (buffer.length <= max) return text;
+    return `${truncateUtf8(buffer, max)}\n…[truncated]`;
+}
+
+function capChunks(chunks, totalBytes, max) {
+    const buffer = Buffer.concat(chunks);
+    if (totalBytes <= max) return buffer.toString('utf8');
+    return `${truncateUtf8(buffer, max)}\n…[truncated]`;
+}
+
+function killProcessGroup(child) {
+    if (child.pid) {
+        try {
+            process.kill(-child.pid, 'SIGKILL');
+            return;
+        } catch {}
+    }
+    try {
+        child.kill('SIGKILL');
+    } catch {}
+}
 
 export function startPoller({ relayUrl, token, invoke, log, onDead }) {
     const controller = new AbortController();
@@ -107,36 +141,46 @@ export function createLocalBackend({ workdir, sharedDir }) {
             };
         },
         run(cmd, { timeoutMs, signal, outputBytes }) {
+            if (signal?.aborted) {
+                return Promise.resolve({ exitCode: -1, timedOut: false, stdout: '', stderr: '' });
+            }
             return new Promise(resolve => {
                 const env = this.env();
                 const child = spawn('bash', ['-lc', `export PATH=${JSON.stringify(env.PATH)}; ${cmd}`], {
                     cwd: home,
+                    detached: true,
                     env,
                     stdio: ['ignore', 'pipe', 'pipe'],
                 });
-                let stdout = '',
-                    stderr = '',
+                const stdoutChunks = [],
+                    stderrChunks = [];
+                let stdoutBytes = 0,
+                    stderrBytes = 0,
                     timedOut = false;
                 child.stdout.on('data', d => {
-                    stdout += d;
+                    if (stdoutBytes <= outputBytes) stdoutChunks.push(d);
+                    stdoutBytes += d.length;
                 });
                 child.stderr.on('data', d => {
-                    stderr += d;
+                    if (stderrBytes <= outputBytes) stderrChunks.push(d);
+                    stderrBytes += d.length;
                 });
                 const timer = setTimeout(() => {
                     timedOut = true;
-                    child.kill('SIGKILL');
+                    killProcessGroup(child);
                 }, timeoutMs);
-                const onAbort = () => child.kill('SIGKILL');
+                const onAbort = () => killProcessGroup(child);
                 signal?.addEventListener('abort', onAbort, { once: true });
+                if (signal?.aborted) onAbort();
                 child.on('close', code => {
                     clearTimeout(timer);
                     signal?.removeEventListener('abort', onAbort);
+                    killProcessGroup(child);
                     resolve({
                         exitCode: timedOut ? 124 : (code ?? -1),
                         timedOut,
-                        stdout: cap(stdout, outputBytes),
-                        stderr: cap(stderr, outputBytes),
+                        stdout: capChunks(stdoutChunks, stdoutBytes, outputBytes),
+                        stderr: capChunks(stderrChunks, stderrBytes, outputBytes),
                     });
                 });
             });
